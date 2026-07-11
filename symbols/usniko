@@ -1,0 +1,35 @@
+default partial alphanumeric_keys
+
+xkb_symbols "basic" {
+
+    include "us(basic)"
+    include "level3(ralt_switch)"
+
+    name[Group1]= "US NIKO";
+
+    // Vocales acentuadas
+    key <AC01> { [ a, A, aacute, Aacute ] };
+    key <AD03> { [ e, E, eacute, Eacute ] };
+    key <AD08> { [ i, I, iacute, Iacute ] };
+    key <AD09> { [ o, O, oacute, Oacute ] };
+    key <AD07> { [ u, U, uacute, Uacute ] };
+
+    // Ñ
+    key <AB06> { [ n, N, ntilde, Ntilde ] };
+
+    // ¿
+    key <AB10> { [ slash, question, questiondown ] };
+
+    // ¡
+    key <AE01> { [ 1, exclam, exclamdown ] };
+
+    // …
+    key <AB09> { [ period, greater, ellipsis ] };
+
+    // —
+    key <AE11> { [ minus, underscore, em_dash ] };
+
+    // ´ y ¨
+    key <AC11> { [ apostrophe, quotedbl, dead_acute, dead_diaeresis ] };
+
+};

@@ -1,0 +1,161 @@
+#!/usr/bin/bash
+
+set -euo pipefail
+
+XKB_ROOT="${XKB_ROOT:-/usr/share/X11/xkb}"
+RULES_DIR="${XKB_ROOT}/rules"
+LAYOUT_ID="usniko"
+LAYOUT_NAME="US NIKO"
+
+XML_FILES=(
+    "${RULES_DIR}/evdev.xml"
+    "${RULES_DIR}/base.xml"
+    "${RULES_DIR}/xorg.xml"
+)
+
+LST_FILES=(
+    "${RULES_DIR}/evdev.lst"
+    "${RULES_DIR}/base.lst"
+    "${RULES_DIR}/xorg.lst"
+)
+
+log() {
+    printf 'US NIKO: %s\n' "$*"
+}
+
+require_root() {
+    if [[ "${XKB_ROOT}" == "/usr/share/X11/xkb" && ${EUID} -ne 0 ]]; then
+        printf 'Error: este script debe ejecutarse como root sobre el XKB del sistema.\n' >&2
+        exit 1
+    fi
+}
+
+unregister_lst() {
+    local file="$1"
+    local changed=0
+
+    [[ -f "${file}" ]] || {
+        log "omitido: no existe ${file}"
+        return
+    }
+
+    if grep -Eq \
+        "^[[:space:]]+${LAYOUT_ID}[[:space:]]+${LAYOUT_NAME}$" \
+        "${file}"; then
+
+        sed -i \
+            "/^[[:space:]]*${LAYOUT_ID}[[:space:]]\+${LAYOUT_NAME}$/d" \
+            "${file}"
+
+        changed=1
+    fi
+
+    if grep -Eq \
+        "^[[:space:]]+basic[[:space:]]+${LAYOUT_NAME}$" \
+        "${file}"; then
+
+        sed -i \
+            "/^[[:space:]]*basic[[:space:]]\+${LAYOUT_NAME}$/d" \
+            "${file}"
+
+        changed=1
+    fi
+
+    if [[ ${changed} -eq 0 ]]; then
+        log "no estaba registrado en $(basename "${file}")"
+    else
+        log "retirado de $(basename "${file}")"
+    fi
+}
+
+unregister_xml() {
+    local file="$1"
+
+    [[ -f "${file}" ]] || {
+        log "omitido: no existe ${file}"
+        return
+    }
+
+    if ! grep -q "<name>${LAYOUT_ID}</name>" "${file}"; then
+        log "no estaba registrado en $(basename "${file}")"
+        return
+    fi
+
+    python3 - "${file}" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+path = Path(sys.argv[1])
+layout_id = "usniko"
+
+tree = ET.parse(path)
+root = tree.getroot()
+
+layout_list = root.find("layoutList")
+if layout_list is None:
+    raise SystemExit(f"No se encontró <layoutList> en {path}")
+
+removed = False
+
+for layout in list(layout_list.findall("layout")):
+    name = layout.find("./configItem/name")
+
+    if name is not None and name.text == layout_id:
+        layout_list.remove(layout)
+        removed = True
+
+if removed:
+    ET.indent(tree, space="  ")
+    tree.write(path, encoding="UTF-8", xml_declaration=True)
+PY
+
+    log "retirado de $(basename "${file}")"
+}
+
+main() {
+    require_root
+
+    declare -A processed_lst=()
+    declare -A processed_xml=()
+
+    local file
+    local real_path
+
+    for file in "${LST_FILES[@]}"; do
+        if [[ ! -e "${file}" ]]; then
+            unregister_lst "${file}"
+            continue
+        fi
+
+        real_path="$(readlink -f "${file}")"
+
+        if [[ -n "${processed_lst[${real_path}]+x}" ]]; then
+            log "omitido alias $(basename "${file}") -> $(basename "${real_path}")"
+            continue
+        fi
+
+        processed_lst["${real_path}"]=1
+        unregister_lst "${file}"
+    done
+
+    for file in "${XML_FILES[@]}"; do
+        if [[ ! -e "${file}" ]]; then
+            unregister_xml "${file}"
+            continue
+        fi
+
+        real_path="$(readlink -f "${file}")"
+
+        if [[ -n "${processed_xml[${real_path}]+x}" ]]; then
+            log "omitido alias $(basename "${file}") -> $(basename "${real_path}")"
+            continue
+        fi
+
+        processed_xml["${real_path}"]=1
+        unregister_xml "${file}"
+    done
+
+    log "desregistro finalizado"
+}
+main "$@"

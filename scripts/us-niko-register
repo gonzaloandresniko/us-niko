@@ -1,0 +1,190 @@
+#!/usr/bin/bash
+
+set -euo pipefail
+
+XKB_ROOT="${XKB_ROOT:-/usr/share/X11/xkb}"
+RULES_DIR="${XKB_ROOT}/rules"
+LAYOUT_ID="usniko"
+LAYOUT_NAME="US NIKO"
+VARIANT_ID="basic"
+SHORT_DESCRIPTION="NK"
+
+XML_FILES=(
+    "${RULES_DIR}/evdev.xml"
+    "${RULES_DIR}/base.xml"
+    "${RULES_DIR}/xorg.xml"
+)
+
+LST_FILES=(
+    "${RULES_DIR}/evdev.lst"
+    "${RULES_DIR}/base.lst"
+    "${RULES_DIR}/xorg.lst"
+)
+
+log() {
+    printf 'US NIKO: %s\n' "$*"
+}
+
+require_root() {
+    if [[ "${XKB_ROOT}" == "/usr/share/X11/xkb" && ${EUID} -ne 0 ]]; then
+        printf 'Error: este script debe ejecutarse como root sobre el XKB del sistema.\n' >&2
+        exit 1
+    fi
+}
+
+register_lst() {
+    local file="$1"
+    local changed=0
+
+    [[ -f "${file}" ]] || {
+        log "omitido: no existe ${file}"
+        return
+    }
+
+    if ! grep -Eq \
+        "^[[:space:]]+${LAYOUT_ID}[[:space:]]+${LAYOUT_NAME}$" \
+        "${file}"; then
+
+        if [[ ! -f "${file}.us-niko-backup" ]]; then
+            cp -a "${file}" "${file}.us-niko-backup"
+        fi
+
+        sed -i \
+            "/^! layout[[:space:]]*$/a\\  ${LAYOUT_ID}          ${LAYOUT_NAME}" \
+            "${file}"
+
+        changed=1
+    fi
+
+    if ! grep -Eq \
+        "^[[:space:]]+${VARIANT_ID}[[:space:]]+${LAYOUT_NAME}$" \
+        "${file}"; then
+
+        if [[ ! -f "${file}.us-niko-backup" ]]; then
+            cp -a "${file}" "${file}.us-niko-backup"
+        fi
+
+        sed -i \
+            "/^! variant[[:space:]]*$/a\\  ${VARIANT_ID}           ${LAYOUT_NAME}" \
+            "${file}"
+
+        changed=1
+    fi
+
+    if [[ ${changed} -eq 0 ]]; then
+        log "ya registrado en $(basename "${file}")"
+    else
+        log "registrado en $(basename "${file}")"
+    fi
+}
+
+register_xml() {
+    local file="$1"
+
+    [[ -f "${file}" ]] || {
+        log "omitido: no existe ${file}"
+        return
+    }
+
+    if grep -q "<name>${LAYOUT_ID}</name>" "${file}"; then
+        log "ya registrado en $(basename "${file}")"
+        return
+    fi
+
+    cp -a "${file}" "${file}.us-niko-backup"
+
+    python3 - "${file}" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+path = Path(sys.argv[1])
+
+layout_id = "usniko"
+layout_name = "US NIKO"
+short_description = "NK"
+variant_id = "basic"
+
+tree = ET.parse(path)
+root = tree.getroot()
+
+layout_list = root.find("layoutList")
+if layout_list is None:
+    raise SystemExit(f"No se encontró <layoutList> en {path}")
+
+for layout in layout_list.findall("layout"):
+    name = layout.find("./configItem/name")
+    if name is not None and name.text == layout_id:
+        raise SystemExit(0)
+
+layout = ET.Element("layout")
+
+config_item = ET.SubElement(layout, "configItem")
+ET.SubElement(config_item, "name").text = layout_id
+ET.SubElement(config_item, "shortDescription").text = short_description
+ET.SubElement(config_item, "description").text = layout_name
+
+language_list = ET.SubElement(config_item, "languageList")
+ET.SubElement(language_list, "iso639Id").text = "eng"
+
+variant_list = ET.SubElement(layout, "variantList")
+variant = ET.SubElement(variant_list, "variant")
+variant_config = ET.SubElement(variant, "configItem")
+ET.SubElement(variant_config, "name").text = variant_id
+ET.SubElement(variant_config, "description").text = layout_name
+
+layout_list.append(layout)
+
+ET.indent(tree, space="  ")
+tree.write(path, encoding="UTF-8", xml_declaration=True)
+PY
+
+    log "registrado en $(basename "${file}")"
+}
+
+main() {
+    require_root
+
+    declare -A processed_lst=()
+    declare -A processed_xml=()
+
+    local file
+    local real_path
+
+    for file in "${LST_FILES[@]}"; do
+        if [[ ! -e "${file}" ]]; then
+            register_lst "${file}"
+            continue
+        fi
+
+        real_path="$(readlink -f "${file}")"
+
+        if [[ -n "${processed_lst[${real_path}]+x}" ]]; then
+            log "omitido alias $(basename "${file}") -> $(basename "${real_path}")"
+            continue
+        fi
+
+        processed_lst["${real_path}"]=1
+        register_lst "${file}"
+    done
+
+    for file in "${XML_FILES[@]}"; do
+        if [[ ! -e "${file}" ]]; then
+            register_xml "${file}"
+            continue
+        fi
+
+        real_path="$(readlink -f "${file}")"
+
+        if [[ -n "${processed_xml[${real_path}]+x}" ]]; then
+            log "omitido alias $(basename "${file}") -> $(basename "${real_path}")"
+            continue
+        fi
+
+        processed_xml["${real_path}"]=1
+        register_xml "${file}"
+    done
+
+    log "registro finalizado"
+}
+main "$@"

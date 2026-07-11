@@ -1,0 +1,31 @@
+# Paquetes RPM generados
+*.rpm
+
+# Archivos fuente comprimidos
+*.tar.gz
+*.tar.xz
+
+# Directorios de construcción
+BUILD/
+BUILDROOT/
+RPMS/
+SRPMS/
+SOURCES/
+tmp/
+build/
+
+# Respaldos y archivos temporales
+*.backup
+*.bak
+*.orig
+*.rej
+*~
+.*.swp
+
+# Cachés
+__pycache__/
+*.pyc
+
+# Archivos de editores
+.vscode/
+.idea/
